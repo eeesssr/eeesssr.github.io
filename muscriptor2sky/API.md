@@ -52,7 +52,7 @@ UMD 尾巴：
 | `skyrParse` | `(bytes: Uint8Array) -> Verify` | 格式自检 |
 | `preview` | `(notes: SkyNote[]) -> string` | 简谱预览文本 |
 | `DEFAULTS` | `Opts` | 默认参数（见下） |
-| `VERSION` | `string` | 网页版独立编号，形如 `1.6.0_web`（**不等于**主仓库版本） |
+| `VERSION` | `string` | 网页版独立编号，形如 `1.6.1_web`（**不等于**主仓库版本） |
 
 所有错误一律 `throw new Error('中文说明')`，UI 直接展示 `e.message`。
 
@@ -198,7 +198,7 @@ Chrome 的 DevTools 协议跑一遍（见 `web/tests/browser.md`）。
 
 ## 版本号约定
 
-网页版有**自己的**版本号，形如 `1.6.0_web`，与主仓库（Python 包）的版本号是两条线：
+网页版有**自己的**版本号，形如 `1.6.1_web`，与主仓库（Python 包）的版本号是两条线：
 
 - 主仓库版本在 `pyproject.toml` / `__init__.py`，代表命令行工具的功能版本；
 - 网页版只是同一套算法的另一个入口，**不算主仓库的功能更新**，所以单独编号；

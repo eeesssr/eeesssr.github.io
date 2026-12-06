@@ -169,6 +169,16 @@ input[type="text"]:focus, select:focus {
 .stat.bad .stat-value { color: var(--err); }
 
 .pre-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 18px 0 8px; font-size: 14px; }
+/* 简谱预览默认折叠：用户不点开就不占版面 */
+.preview-box { margin-top: 18px; }
+.preview-box > summary { cursor: pointer; list-style: none; user-select: none; margin: 0 0 8px; }
+.preview-box > summary::-webkit-details-marker { display: none; }
+.preview-box > summary::before {
+  content: '▸'; display: inline-block; margin-right: 6px;
+  color: var(--muted); transition: transform .15s;
+}
+.preview-box[open] > summary::before { transform: rotate(90deg); }
+.preview-box > .preview { margin-top: 0; }
 .preview {
   margin: 0; padding: 12px; max-height: 420px; overflow: auto;
   background: var(--pre-bg); border: 1px solid var(--line); border-radius: 10px;
@@ -368,8 +378,10 @@ input[type="text"]:focus, select:focus {
     <h2 class="card-title">转换结果</h2>
     <div id="stats" class="stats"></div>
     <p id="detail-line" class="tiny"></p>
-    <h3 class="pre-title">简谱预览 <span id="preview-note" class="tiny"></span></h3>
-    <pre id="preview" class="preview"></pre>
+    <details id="preview-box" class="preview-box">
+      <summary class="pre-title">简谱预览 <span id="preview-note" class="tiny"></span></summary>
+      <pre id="preview" class="preview"></pre>
+    </details>
     <div class="result-actions">
       <button id="download-btn" type="button" class="btn primary" disabled>下载 .txt</button>
       <span id="out-name" class="tiny"></span>
@@ -462,7 +474,7 @@ input[type="text"]:focus, select:focus {
   </section>
 
   <footer class="foot">
-    <p><span id="foot-version">v1.6.0_web</span> · MIT 协议 · <a href="https://github.com/eeesssr/muscriptor2sky" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></p>
+    <p><span id="foot-version">v1.6.1_web</span> · MIT 协议 · <a href="https://github.com/eeesssr/muscriptor2sky" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></p>
     <p class="tiny">纯本地运行：没有后端、没有网络请求、没有上传。</p>
   </footer>
 
@@ -501,6 +513,7 @@ input[type="text"]:focus, select:focus {
     detail: byId('detail-line'),
     preview: byId('preview'),
     previewNote: byId('preview-note'),
+    previewBox: byId('preview-box'),
     outName: byId('out-name'),
     downloadBtn: byId('download-btn'),
     imgBtn: byId('img-btn'),
@@ -515,7 +528,11 @@ input[type="text"]:focus, select:focus {
     hearscoreHowto: byId('hearscore-howto')
   };
 
-  var state = { file: null, bytes: null, outName: '', result: null, renderSong: null, busy: false };
+  var state = {
+    file: null, bytes: null, outName: '', result: null, renderSong: null, busy: false,
+    // 简谱预览按需生成时用
+    previewNotes: null, previewSource: '', previewDone: false
+  };
   var coreOk = false;
 
   /* ---------- 小工具 ---------- */
@@ -668,6 +685,9 @@ input[type="text"]:focus, select:focus {
     state.bytes = null;
     state.result = null;
     state.renderSong = null;
+    state.previewNotes = null;
+    state.previewSource = '';
+    state.previewDone = false;
     state.outName = '';
     els.input.value = '';
     els.fileCard.hidden = true;
@@ -778,32 +798,20 @@ input[type="text"]:focus, select:focus {
       verifyErr = eVerify;
     }
 
-    var previewText = '';
-    var previewNote = '';
-    try {
-      if (notes && typeof core.preview === 'function') {
-        previewText = String(core.preview(notes) || '');
-      }
-    } catch (ePreview) {
-      previewText = '';
-    }
-    if (!previewText && res.text) {
-      previewText = String(res.text);
-      previewNote = '（简谱预览不可用，以下是谱面原始文本）';
-    }
-
     var outName = pickOutName(res);
     // 先把结果存进 state，再渲染 —— render() 里要用 r.bytes 解析出 song 供图片导出，
     // 顺序反了就会拿到 undefined。
+    // 简谱预览不在这里算 —— 默认折叠，用户展开时才生成（见 renderPreviewOnDemand）
     state.result = { bytes: outBytes, name: outName };
+    state.previewNotes = notes;
+    state.previewSource = res.text || '';
+    state.previewDone = false;
     render({
       bytes: outBytes,
       info: info,
       notes: notes,
       verify: verify,
       verifyErr: verifyErr,
-      previewText: previewText,
-      previewNote: previewNote,
       outName: outName
     });
   }
@@ -915,15 +923,10 @@ input[type="text"]:focus, select:focus {
     }
     els.detail.textContent = detail;
 
-    var lines = r.previewText ? String(r.previewText).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n') : [];
-    els.preview.textContent = lines.length ? lines.slice(0, 200).join('\n') : '（没有可预览的内容）';
-    if (r.previewNote) {
-      els.previewNote.textContent = r.previewNote;
-    } else if (lines.length > 200) {
-      els.previewNote.textContent = '（共 ' + lines.length + ' 行，仅显示前 200 行，完整内容请下载 .txt）';
-    } else {
-      els.previewNote.textContent = '';
-    }
+    // 简谱预览默认折叠且不预生成 —— 展开时才现算（见 renderPreviewOnDemand）
+    if (els.previewBox) els.previewBox.open = false;
+    els.preview.textContent = '';
+    els.previewNote.textContent = '';
 
     els.outName.textContent = '输出文件名：' + r.outName;
     els.downloadBtn.disabled = false;
@@ -988,6 +991,43 @@ input[type="text"]:focus, select:focus {
       try { if (a.parentNode) a.parentNode.removeChild(a); } catch (e4) {}
       try { URL.revokeObjectURL(url); } catch (e5) {}
     }, 1500);
+  }
+
+  /* ---------- 简谱预览（按需） ---------- */
+
+  // 用户展开 <details> 时才真的生成简谱。默认折叠就不算，
+  // 免得为了一个没人看的面板把上千个音符过一遍。
+  function renderPreviewOnDemand() {
+    if (state.previewDone) return;
+    var core = window.SkyCore;
+    if (!core || typeof core.preview !== 'function') {
+      els.preview.textContent = '（简谱预览不可用，完整内容请下载 .txt）';
+      state.previewDone = true;
+      return;
+    }
+    var text = '';
+    try {
+      if (state.previewNotes && state.previewNotes.length) {
+        text = String(core.preview(state.previewNotes) || '');
+      }
+    } catch (e) {
+      text = '';
+    }
+    var note = '';
+    if (!text && state.previewSource) {
+      text = String(state.previewSource);
+      note = '（简谱预览不可用，以下是谱面原始文本）';
+    }
+    var lines = text ? text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n') : [];
+    els.preview.textContent = lines.length ? lines.slice(0, 200).join('\n') : '（没有可预览的内容）';
+    if (note) {
+      els.previewNote.textContent = note;
+    } else if (lines.length > 200) {
+      els.previewNote.textContent = '（共 ' + lines.length + ' 行，仅显示前 200 行，完整内容请下载 .txt）';
+    } else {
+      els.previewNote.textContent = '';
+    }
+    state.previewDone = true;
   }
 
   /* ---------- 图片导出 ---------- */
@@ -1148,6 +1188,11 @@ input[type="text"]:focus, select:focus {
   els.downloadBtn.addEventListener('click', function () { doDownload(); });
   if (els.imgBtn) {
     els.imgBtn.addEventListener('click', function () { doExportImages(); });
+  }
+  if (els.previewBox) {
+    els.previewBox.addEventListener('toggle', function () {
+      if (els.previewBox.open) renderPreviewOnDemand();
+    });
   }
 
   /* ---------- 友情链接的「i」展开/收起 ---------- */
