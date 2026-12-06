@@ -183,6 +183,30 @@ input[type="text"]:focus, select:focus {
   .result-actions .btn { width: auto; min-width: 220px; }
 }
 
+/* ---------- 图片导出 ---------- */
+.img-export {
+  margin-top: 18px; padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.img-export-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.img-export-head strong { font-size: 14px; }
+.img-export-head .tiny { margin: 0; }
+.img-export-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.seg {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); cursor: pointer; font-size: 13.5px;
+  user-select: none; transition: border-color .15s, background .15s;
+}
+.seg:hover { border-color: var(--accent); }
+.seg input { margin: 0; accent-color: var(--accent); }
+.seg:has(input:checked) {
+  border-color: var(--accent); background: var(--accent-soft);
+  color: var(--accent-strong); font-weight: 600;
+}
+.img-export .result-actions { margin-top: 14px; }
+#img-note { min-height: 1em; }
+
 .foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; color: var(--muted); font-size: 13px; }
 .foot p { margin: 4px 0; }
 .foot a { color: var(--accent-strong); text-decoration: none; }
@@ -350,6 +374,31 @@ input[type="text"]:focus, select:focus {
       <button id="download-btn" type="button" class="btn primary" disabled>下载 .txt</button>
       <span id="out-name" class="tiny"></span>
     </div>
+
+    <div class="img-export">
+      <div class="img-export-head">
+        <strong>导出图片</strong>
+        <span class="tiny">不用装 SkyStudio，手机相册直接看</span>
+      </div>
+      <div class="img-export-opts">
+        <label class="seg">
+          <input type="radio" name="img-mode" value="keys" checked>
+          <span>键位谱</span>
+        </label>
+        <label class="seg">
+          <input type="radio" name="img-mode" value="numbers">
+          <span>数字谱</span>
+        </label>
+        <label class="seg">
+          <input type="checkbox" id="img-light">
+          <span>白底</span>
+        </label>
+      </div>
+      <div class="result-actions">
+        <button id="img-btn" type="button" class="btn" disabled>生成图片</button>
+        <span id="img-note" class="tiny"></span>
+      </div>
+    </div>
   </section>
 
   <noscript>
@@ -413,13 +462,14 @@ input[type="text"]:focus, select:focus {
   </section>
 
   <footer class="foot">
-    <p><span id="foot-version">v1.5.0_web</span> · MIT 协议 · <a href="https://github.com/eeesssr/muscriptor2sky" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></p>
+    <p><span id="foot-version">v1.6.0_web</span> · MIT 协议 · <a href="https://github.com/eeesssr/muscriptor2sky" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></p>
     <p class="tiny">纯本地运行：没有后端、没有网络请求、没有上传。</p>
   </footer>
 
 </div>
 
 <script src="sky-core.js" onerror="window.__skyCoreLoadFailed = true"></script>
+<script src="sky-render.js" onerror="window.__skyRenderLoadFailed = true"></script>
 <script>
 (function () {
   'use strict';
@@ -453,6 +503,9 @@ input[type="text"]:focus, select:focus {
     previewNote: byId('preview-note'),
     outName: byId('out-name'),
     downloadBtn: byId('download-btn'),
+    imgBtn: byId('img-btn'),
+    imgNote: byId('img-note'),
+    imgLight: byId('img-light'),
     coreWarn: byId('core-warn'),
     coreWarnDetail: byId('core-warn-detail'),
     version: byId('foot-version'),
@@ -462,7 +515,7 @@ input[type="text"]:focus, select:focus {
     hearscoreHowto: byId('hearscore-howto')
   };
 
-  var state = { file: null, bytes: null, outName: '', result: null, busy: false };
+  var state = { file: null, bytes: null, outName: '', result: null, renderSong: null, busy: false };
   var coreOk = false;
 
   /* ---------- 小工具 ---------- */
@@ -614,6 +667,7 @@ input[type="text"]:focus, select:focus {
     state.file = null;
     state.bytes = null;
     state.result = null;
+    state.renderSong = null;
     state.outName = '';
     els.input.value = '';
     els.fileCard.hidden = true;
@@ -622,6 +676,8 @@ input[type="text"]:focus, select:focus {
     els.nameInput.value = '';
     els.authorInput.value = '';
     els.downloadBtn.disabled = true;
+    if (els.imgBtn) els.imgBtn.disabled = true;
+    if (els.imgNote) els.imgNote.textContent = '';
     els.convertBtn.disabled = true;
     els.convertBtn.textContent = '转换';
     hideError();
@@ -737,7 +793,11 @@ input[type="text"]:focus, select:focus {
     }
 
     var outName = pickOutName(res);
+    // 先把结果存进 state，再渲染 —— render() 里要用 r.bytes 解析出 song 供图片导出，
+    // 顺序反了就会拿到 undefined。
+    state.result = { bytes: outBytes, name: outName };
     render({
+      bytes: outBytes,
       info: info,
       notes: notes,
       verify: verify,
@@ -746,7 +806,6 @@ input[type="text"]:focus, select:focus {
       previewNote: previewNote,
       outName: outName
     });
-    state.result = { bytes: outBytes, name: outName };
   }
 
   function pickOutName(res) {
@@ -868,6 +927,29 @@ input[type="text"]:focus, select:focus {
 
     els.outName.textContent = '输出文件名：' + r.outName;
     els.downloadBtn.disabled = false;
+
+    // 图片导出：把刚转出来的 txt 解析成 song 对象，供 sky-render 用
+    state.renderSong = null;
+    var imgErr = '';
+    if (els.imgBtn) {
+      if (!window.SkyRender) {
+        imgErr = '图片模块未加载，刷新页面再试';
+      } else if (!window.SkyCore) {
+        imgErr = '核心脚本未加载，刷新页面再试';
+      } else {
+        try {
+          var parsed = window.SkyCore.readSky(r.bytes);
+          state.renderSong = (parsed && parsed.length) ? parsed[0] : null;
+          if (!state.renderSong) imgErr = '这首曲子没有可渲染的音符';
+        } catch (eParse) {
+          state.renderSong = null;
+          imgErr = '解析琴谱失败：' + errorText(eParse);
+        }
+      }
+      els.imgBtn.disabled = !state.renderSong;
+      if (els.imgNote) els.imgNote.textContent = imgErr;
+    }
+
     els.result.hidden = false;
     try {
       if (els.result.scrollIntoView) els.result.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -906,6 +988,100 @@ input[type="text"]:focus, select:focus {
       try { if (a.parentNode) a.parentNode.removeChild(a); } catch (e4) {}
       try { URL.revokeObjectURL(url); } catch (e5) {}
     }, 1500);
+  }
+
+  /* ---------- 图片导出 ---------- */
+
+  // 每张图最多多少行。手机上超过这个高度相册会压缩，所以拆开。
+  var IMG_MAX_ROWS = 8;
+
+  function imgMode() {
+    var picked = document.querySelector('input[name="img-mode"]:checked');
+    return picked ? picked.value : 'keys';
+  }
+
+  function downloadBlob(blob, name) {
+    var url;
+    try { url = URL.createObjectURL(blob); }
+    catch (e) { showError('这个浏览器不支持本地下载，请换用较新的浏览器。'); return false; }
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    try { a.click(); } catch (e2) {}
+    setTimeout(function () {
+      try { if (a.parentNode) a.parentNode.removeChild(a); } catch (e3) {}
+      try { URL.revokeObjectURL(url); } catch (e4) {}
+    }, 1500);
+    return true;
+  }
+
+  function doExportImages() {
+    if (!state.renderSong || !window.SkyRender) {
+      showError('还没有可导出的琴谱，请先点「转换」。');
+      return;
+    }
+    var R = window.SkyRender;
+    var btn = els.imgBtn;
+    var note = els.imgNote;
+    btn.disabled = true;
+    if (note) note.textContent = '正在生成…';
+
+    // 让浏览器先把「正在生成」画出来，再跑同步的渲染
+    setTimeout(function () {
+      var canvases;
+      try {
+        canvases = R.renderSong(state.renderSong, {
+          mode: imgMode(),
+          light: !!(els.imgLight && els.imgLight.checked),
+          maxRows: IMG_MAX_ROWS,
+          scale: 2
+        });
+      } catch (e) {
+        btn.disabled = false;
+        if (note) note.textContent = '';
+        showError('生成图片失败：' + errorText(e));
+        return;
+      }
+
+      var base = baseName(state.result && state.result.name ? state.result.name : 'song');
+      var one = canvases.length === 1;
+
+      var chain = Promise.resolve();
+      var failed = null;
+      for (var i = 0; i < canvases.length; i++) {
+        (function (idx, cv) {
+          chain = chain.then(function () {
+            if (failed) return null;
+            return R.toBlob(cv).then(function (blob) {
+              var name = one ? base + '.png'
+                             : base + '-' + (idx + 1) + '.png';
+              downloadBlob(blob, name);
+              // 浏览器对连续下载有节流，隔开一点更稳
+              return new Promise(function (res) { setTimeout(res, 220); });
+            });
+          }).catch(function (e) {
+            failed = e;
+          });
+        })(i, canvases[i]);
+      }
+
+      chain.then(function () {
+        btn.disabled = false;
+        if (failed) {
+          if (note) note.textContent = '';
+          showError('生成图片失败：' + errorText(failed));
+          return;
+        }
+        if (note) {
+          note.textContent = canvases.length === 1
+            ? '已下载 1 张图片'
+            : '已下载 ' + canvases.length + ' 张图片（每张 ' + IMG_MAX_ROWS + ' 行）';
+        }
+      });
+    }, 30);
   }
 
   /* ---------- 事件 ---------- */
@@ -970,6 +1146,9 @@ input[type="text"]:focus, select:focus {
   els.fileClear.addEventListener('click', function () { resetAll(); });
   els.convertBtn.addEventListener('click', function () { doConvert(); });
   els.downloadBtn.addEventListener('click', function () { doDownload(); });
+  if (els.imgBtn) {
+    els.imgBtn.addEventListener('click', function () { doExportImages(); });
+  }
 
   /* ---------- 友情链接的「i」展开/收起 ---------- */
 

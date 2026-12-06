@@ -1,11 +1,12 @@
 /* muscriptor2sky service worker
- * 作用：缓存 index.html / sky-core.js / manifest.webmanifest，让页面离线可用。
+ * 作用：缓存 index.html / sky-core.js / sky-render.js / manifest.webmanifest，
+ * 让页面离线可用。
  * 注意：file:// 下 service worker 根本不会注册成功，注册代码在 index.html 里用 try/catch 静默失败。
  */
 'use strict';
 
 /* 改这个版本号即可让浏览器安装新 SW 并清掉旧缓存 */
-var CACHE_VERSION = '1.5.0_web';
+var CACHE_VERSION = '1.6.0_web';
 var CACHE_PREFIX = 'muscriptor2sky-cache-';
 var CACHE_NAME = CACHE_PREFIX + 'v' + CACHE_VERSION;
 
@@ -13,6 +14,7 @@ var CACHE_NAME = CACHE_PREFIX + 'v' + CACHE_VERSION;
 var PRECACHE = [
   './index.html',
   './sky-core.js',
+  './sky-render.js',
   './manifest.webmanifest'
 ];
 

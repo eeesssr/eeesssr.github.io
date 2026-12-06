@@ -52,7 +52,7 @@ UMD 尾巴：
 | `skyrParse` | `(bytes: Uint8Array) -> Verify` | 格式自检 |
 | `preview` | `(notes: SkyNote[]) -> string` | 简谱预览文本 |
 | `DEFAULTS` | `Opts` | 默认参数（见下） |
-| `VERSION` | `string` | 网页版独立编号，形如 `1.5.0_web`（**不等于**主仓库版本） |
+| `VERSION` | `string` | 网页版独立编号，形如 `1.6.0_web`（**不等于**主仓库版本） |
 
 所有错误一律 `throw new Error('中文说明')`，UI 直接展示 `e.message`。
 
@@ -166,13 +166,39 @@ Python `list.sort()` 稳定，JS `Array.prototype.sort` 在 ES2019 起也稳定�
 ## 与 Python 版的一致性验收
 
     python tools/gen_fixtures.py            # 生成/刷新夹具
-    node --test web/tests/                  # JS 实现必须全绿
+    node --test web/tests/core.test.js      # JS 核心必须全绿（逐字节）
 
 只要夹具比对通过，网页版就与命令行版**逐字节等价**。
 
+## 图片导出（sky-render.js）
+
+`sky-render.js` 是 `muscriptor2sky/render.py` 的 JavaScript 移植，
+负责把琴谱画成图片。它**不参与**逐字节比对（PNG 没法逐字节比），
+但**布局算法**照搬 Python 版：同样的输入应得到同样尺寸、同样排布。
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `buildGrid` | `(song) -> Grid` | 摊到时间网格；最小格取时间戳整数 gcd |
+| `plan` | `(song, opts) -> Plan` | 纯计算，算出尺寸与分页，**不碰 canvas** |
+| `renderSong` | `(song, opts) -> HTMLCanvasElement[]` | 需要浏览器环境 |
+| `renderSongs` | `(songs, opts) -> HTMLCanvasElement[]` | 多首曲子 |
+| `toBlob` | `(canvas) -> Promise<Blob>` | 转 PNG |
+
+`plan()` 与 `buildGrid()` 是纯函数，能在 Node 里直接单测 ——
+`web/tests/render.test.js` 就是这么做的，里面有一组「尺寸必须与 Python 版一致」的断言。
+
+    node --test web/tests/render.test.js
+
+`drawPage` 需要真实 canvas，只能用浏览器验证。本仓库的做法是启动
+Chrome 的 DevTools 协议跑一遍（见 `web/tests/browser.md`）。
+
+> **时间网格的坑**：最小格必须取**时间戳间隔的整数 gcd**，不能用
+> `60000/bpm`。`bpm=319.1489361702128` 时后者算出 `188.0877...`，
+> 但谱面里一拍就是 `188ms`，浮点累积误差会让整张图错位。
+
 ## 版本号约定
 
-网页版有**自己的**版本号，形如 `1.5.0_web`，与主仓库（Python 包）的版本号是两条线：
+网页版有**自己的**版本号，形如 `1.6.0_web`，与主仓库（Python 包）的版本号是两条线：
 
 - 主仓库版本在 `pyproject.toml` / `__init__.py`，代表命令行工具的功能版本；
 - 网页版只是同一套算法的另一个入口，**不算主仓库的功能更新**，所以单独编号；
